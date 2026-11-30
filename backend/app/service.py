@@ -1,0 +1,59 @@
+"""End-to-end job: URL/text -> analysis -> resume -> PDF -> Google Drive."""
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+from typing import Callable
+
+from . import config, gdrive
+from .fetcher import fetch_job_text
+from .llm import run_pipeline
+from .pdf import build_context, render_pdf
+
+
+def _safe(s: str, n: int = 40) -> str:
+    s = re.sub(r"[\\/:*?\"<>|\s【】\[\]（）()]+", "_", s).strip("_")
+    return s[:n] or "job"
+
+
+def generate(url: str | None, job_text: str | None, progress: Callable[[str], None] = lambda s: None) -> dict:
+    candidate = json.loads(config.CANDIDATE_FILE.read_text(encoding="utf-8"))
+
+    if job_text and job_text.strip():
+        text = job_text.strip()
+    elif url:
+        progress("求人ページを取得中")
+        text = fetch_job_text(url)
+    else:
+        raise ValueError("求人URLまたは求人本文が必要です。")
+
+    analysis, resume, check = run_pipeline(candidate, text, progress)
+
+    progress("PDFを作成中")
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    name = candidate["name_initial"] if config.NAME_DISPLAY != "full" else candidate["name"].replace(" ", "")
+    base = f"職務経歴書_{name}_{_safe(analysis.job_title)}_{stamp}"
+    pdf_path = config.OUTPUT_DIR / base / f"{base}.pdf"
+    render_pdf(build_context(candidate, analysis, resume, url), pdf_path)
+    (pdf_path.parent / "result.json").write_text(
+        json.dumps(
+            {"url": url, "job_text": text, "analysis": analysis.model_dump(), "resume": resume.model_dump(),
+             "fact_check": check.model_dump()},
+            ensure_ascii=False, indent=1,
+        ),
+        encoding="utf-8",
+    )
+
+    drive = None
+    if config.GDRIVE_ENABLED:
+        progress("Google Driveへアップロード中")
+        drive = gdrive.upload_pdf_in_new_folder(pdf_path, base)
+
+    return {
+        "pdf_path": str(pdf_path),
+        "pdf_name": pdf_path.name,
+        "drive": drive,
+        "analysis": analysis.model_dump(),
+        "requirement_checks": [c.model_dump() for c in resume.requirement_checks],
+        "fact_issues_fixed": [i.model_dump() for i in check.issues],
+    }

@@ -1,0 +1,13 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+openai>=1.60
+pydantic>=2.7
+python-dotenv>=1.0
+requests>=2.32
+beautifulsoup4>=4.12
+lxml>=5.2
+jinja2>=3.1
+weasyprint>=62
+google-api-python-client>=2.130
+google-auth-oauthlib>=1.2
+google-auth-httplib2>=0.2

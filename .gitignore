@@ -1,0 +1,8 @@
+backend/.env
+backend/credentials/
+backend/.venv/
+output/
+frontend/node_modules/
+frontend/dist/
+__pycache__/
+public
