@@ -45,8 +45,10 @@ class JobAnalysis(BaseModel):
 # ---------- Step 2: tailored resume ----------
 
 class KeyExperience(BaseModel):
-    requirement: str = Field(description="対応する求人要件（短く）")
-    evidence: str = Field(description="それを満たす根拠。対象・行為・範囲が分かる1文（40〜80字）")
+    requirement: str = Field(description="内部用：この項目で応える求人要件（PDFには出さない）")
+    evidence: str = Field(
+        description="PDFに載る強みの一文（40〜90字）。対象・行為・範囲が分かる自然な文。求人の要件文を写さない。項番参照禁止"
+    )
     source_project_ids: list[str]
 
 
@@ -56,7 +58,8 @@ class ProjectRewrite(BaseModel):
     overview: str = Field(description="サービス概要と、今回の求人に関係する背景（2〜3文）")
     tasks: list[str] = Field(description="担当業務。detailed:4〜6、standard:3〜4、compact:2〜3")
     judgment: str = Field(
-        description="本人の判断が見える一文：難しかった条件→選んだ対応→関係者との進め方→確かめ方"
+        description="本人の判断が見える自然な一文（60〜110字）。難しかった条件、選んだ対応、関係者との進め方、確かめ方が"
+        "読み取れること。『→』などの記号でつながず文章で書く。主な取り組みの先頭に通常の箇条書きとして載る"
     )
     efforts: list[str] = Field(description="主な取り組み・工夫。detailed:2〜4、standard:1〜3、compact:0〜1")
     outcome: str | None = Field(
@@ -77,10 +80,10 @@ class RequirementCheck(BaseModel):
 
 
 class TailoredResume(BaseModel):
-    target_label: str = Field(description="PDF冒頭に出す応募案件名（短く）")
-    summary: str = Field(description="職務要約。3〜5文、220〜330字")
+    target_label: str = Field(description="内部用：対象案件名（短く。PDFには出さない）")
+    summary: str = Field(description="職務要約。3〜5文、220〜330字。項番参照禁止")
     key_experiences: list[KeyExperience] = Field(description="活かせる経験・知識・技術。3〜5項目")
-    self_pr: list[str] = Field(description="自己PR。2〜4段落、各80〜160字")
+    self_pr: list[str] = Field(description="自己PR。2〜4段落、各80〜160字。項番参照禁止")
     projects: list[ProjectRewrite]
     requirement_checks: list[RequirementCheck] = Field(description="必須・尚可の全要件")
     entry_comment: str = Field(

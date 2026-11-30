@@ -14,47 +14,44 @@
   h1 { text-align: center; font-size: 19pt; letter-spacing: 0.5em; margin: 0 0 6mm; font-weight: 700; }
   .meta { text-align: right; font-size: 9.6pt; }
   .meta .name { display: inline-block; border-bottom: 1px solid #111; padding: 0 2px; margin-top: 2px; }
-  .target { margin-top: 3mm; font-size: 8.8pt; color: #444; }
-  h2 { font-size: 10.5pt; font-weight: 500; margin: 7mm 0 3mm; }
+  h2 { font-size: 10.5pt; font-weight: 500; margin: 7mm 0 3mm; break-after: avoid; }
   h2::before { content: "■"; margin-right: 0.7em; }
   p { margin: 0 0 2.2mm; }
+  ul { margin: 0 0 1mm; padding-left: 1.1em; }
+  li { margin-bottom: 0.8mm; }
+
   .timeline td { padding: 0.4mm 0; vertical-align: top; }
   .timeline td:first-child { width: 30mm; }
   table { border-collapse: collapse; width: 100%; }
-  .grid th, .grid td { border: 1px solid #333; padding: 1.2mm 2mm; }
-  .grid th { background: #dce6f2; font-weight: 500; text-align: center; }
-  .skills td { text-align: center; }
-  .skills td.cat { text-align: left; vertical-align: top; }
-  .keyexp td:first-child { width: 48mm; font-weight: 500; background: #f3f6fa; }
-  .proj { margin-bottom: 5mm; }
-  .proj table { border: 1px solid #333; }
-  .proj .head td { background: #dce6f2; border-bottom: 1px dashed #333; padding: 1.4mm 2mm; }
+
+  /* 活かせる経験・知識・技術 */
+  .strengths li { margin-bottom: 1.4mm; }
+
+  /* 実務経験 */
+  .skills { break-inside: avoid; }
+  .skills th, .skills td { border: 1px solid #333; padding: 1.1mm 2mm; }
+  .skills th { background: #dce6f2; font-weight: 500; text-align: center; }
+  .skills td.cat { width: 24mm; text-align: center; vertical-align: middle; background: #f3f6fa; }
+  .skills td.sk { width: 42mm; }
+  .skills td.yr { width: 20mm; text-align: center; }
+  .skills tr.grp-start td { border-top: 1.5px solid #333; }
+
+  /* 職務経歴: outer frame is a div so every page fragment gets a solid border */
+  .proj { border: 1px solid #333; box-decoration-break: clone; -webkit-box-decoration-break: clone; margin-bottom: 5mm; }
+  .proj table { table-layout: fixed; }
+  .proj .head td { background: #dce6f2; border-bottom: 1px dashed #333; padding: 1.4mm 2mm; font-weight: 500; }
   .proj td { vertical-align: top; padding: 2mm; }
   .proj td.main { width: 64%; border-right: 1px dashed #333; }
   .proj td.env { width: 24%; border-right: 1px dashed #333; font-size: 8.8pt; }
   .proj td.size { width: 12%; font-size: 8.8pt; }
-  .proj .head td { font-weight: 500; }
-  .proj .phase-row td { border-top: 1px dashed #333; padding: 0; }
-  .phases { width: 100%; }
-  .phases th, .phases td { border-right: 1px dashed #999; text-align: center; font-size: 8pt; padding: 0.8mm 0; font-weight: 400; }
-  .phases th { background: #f3f6fa; }
-  .phases th:last-child, .phases td:last-child { border-right: none; }
-  .lbl { font-weight: 700; margin: 2mm 0 0.6mm; }
+  .proj thead { break-inside: avoid; break-after: avoid; }
+  .lbl { font-weight: 700; margin: 2mm 0 0.6mm; break-after: avoid; }
   .lbl:first-child { margin-top: 0; }
-  ul { margin: 0 0 1mm; padding-left: 1.1em; }
-  li { margin-bottom: 0.8mm; }
-  .judgment { background: #f7f4e8; border-left: 3px solid #b38f2d; padding: 1.4mm 2mm; margin: 1.5mm 0; }
   .env .k { font-weight: 500; margin-top: 1.2mm; }
   .env .k:first-child { margin-top: 0; }
+  .ind { font-weight: 400; font-size: 8.6pt; }
+
   .end { text-align: right; margin-top: 6mm; }
-  .notes { page-break-before: always; }
-  .notes h1 { font-size: 14pt; letter-spacing: 0.1em; }
-  .notes .caution { font-size: 8.5pt; color: #555; text-align: center; margin-bottom: 4mm; }
-  .notes td.lv { text-align: center; width: 10mm; font-size: 11pt; }
-  .notes .grid td, .notes .grid th { font-size: 8.6pt; }
-  .src { font-size: 8pt; color: #555; word-break: break-all; }
-  .grid tr, .judgment, .phase-row, .proj thead { page-break-inside: avoid; }
-  .proj thead { break-after: avoid; }
 </style>
 </head>
 <body>
@@ -64,7 +61,6 @@
   {{ today }}<br>
   <span class="name">氏名　{{ name }}</span>
 </div>
-<div class="target">応募案件：{{ resume.target_label }}</div>
 
 <h2>職務要約</h2>
 <p>{{ resume.summary }}</p>
@@ -73,23 +69,19 @@
 </table>
 
 <h2>活かせる経験・知識・技術</h2>
-<table class="grid keyexp">
-  <tr><th>求人の要件</th><th>経験・根拠</th></tr>
-  {% for k in resume.key_experiences %}
-  <tr><td>{{ k.requirement }}</td><td>{{ k.evidence }}</td></tr>
-  {% endfor %}
-</table>
+<ul class="strengths">
+  {% for k in resume.key_experiences %}<li>{{ k.evidence }}</li>{% endfor %}
+</ul>
 
 <h2>実務経験</h2>
-<table class="grid skills">
-  <tr><th colspan="2">種類</th><th>使用期間</th><th colspan="2">種類</th><th>使用期間</th></tr>
-  {% for l, r in skill_rows %}
-  <tr>
-    {% for c in (l, r) %}
-      {% if c %}
-        {% if c.cat %}<td class="cat" rowspan="{{ c.span }}">{{ c.cat }}</td>{% endif %}
-        <td>{{ c.name }}</td><td>{{ c.period }}</td>
-      {% else %}<td></td><td></td><td></td>{% endif %}
+<table class="skills">
+  <tr><th>種類</th>{% for _ in range(skills_per_row) %}<th>技術</th><th>使用期間</th>{% endfor %}</tr>
+  {% for r in skill_rows %}
+  <tr{% if r.cat %} class="grp-start"{% endif %}>
+    {% if r.cat %}<td class="cat" rowspan="{{ r.span }}">{{ r.cat }}</td>{% endif %}
+    {% for c in r.cells %}
+      {% if c %}<td class="sk">{{ c.name }}</td><td class="yr">{{ c.period }}</td>
+      {% else %}<td class="sk"></td><td class="yr"></td>{% endif %}
     {% endfor %}
   </tr>
   {% endfor %}
@@ -103,11 +95,11 @@
 <div class="proj">
 <table>
   <thead><tr class="head">
-    <td class="main">項番{{ p.no }}　{{ p.fact.period_start }}～{{ p.fact.period_end }}　／{{ p.fact.duration }}<br>{{ p.fact.title }}<span style="font-weight:400;font-size:8.6pt">（{{ p.fact.industry }}）</span></td>
+    <td class="main">項番{{ p.no }}　{{ p.fact.period_start }}～{{ p.fact.period_end }}　／{{ p.fact.duration }}<br>{{ p.fact.title }}<span class="ind">（{{ p.fact.industry }}）</span></td>
     <td class="env">開発環境</td>
     <td class="size">規模</td>
   </tr></thead>
-  <tr>
+  <tbody><tr>
     <td class="main">
       <div class="lbl">＜概要＞</div>
       <p>{{ p.overview }}</p>
@@ -117,10 +109,9 @@
       <p>{{ p.fact.phases | join("、") }}</p>
       <div class="lbl">＜担当業務＞</div>
       <ul>{% for t in p.tasks %}<li>{{ t }}</li>{% endfor %}</ul>
-      {% if p.judgment or p.efforts %}
-      <div class="lbl">＜主な取り組み・判断＞</div>
-      {% if p.judgment %}<div class="judgment">{{ p.judgment }}</div>{% endif %}
-      {% if p.efforts %}<ul>{% for e in p.efforts %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      {% if p.efforts %}
+      <div class="lbl">＜主な取り組み・工夫した点＞</div>
+      <ul>{% for e in p.efforts %}<li>{{ e }}</li>{% endfor %}</ul>
       {% endif %}
       {% if p.outcome %}
       <div class="lbl">＜成果＞</div>
@@ -133,13 +124,7 @@
       {% endfor %}
     </td>
     <td class="size">{{ p.fact.team_size }}</td>
-  </tr>
-  <tr class="phase-row"><td colspan="3">
-    <table class="phases">
-      <tr>{% for c in phase_columns %}<th>{{ c }}</th>{% endfor %}</tr>
-      <tr>{% for f in p.phase_flags %}<td>{{ "●" if f else "" }}</td>{% endfor %}</tr>
-    </table>
-  </td></tr>
+  </tr></tbody>
 </table>
 </div>
 {% endfor %}
@@ -149,49 +134,6 @@
   {% for c in certifications %}<tr><td>{{ c.date }}</td><td>{{ c.name }}</td></tr>{% endfor %}
 </table>
 <div class="end">以上</div>
-
-{% if include_notes %}
-<div class="notes">
-  <h1>【採用担当者用】求人要件との対応表</h1>
-  <div class="caution">※本ページは比較用の参考資料です。クライアント提出時は除外してください。</div>
-
-  <h2>求人分析</h2>
-  <table class="grid">
-    <tr><th style="width:34mm">案件</th><td>{{ analysis.job_title }}（{{ analysis.employment_type }}）</td></tr>
-    <tr><th>業界</th><td>{{ analysis.industry }}</td></tr>
-    <tr><th>背景・詳細</th><td>{{ analysis.project_background }}</td></tr>
-    <tr><th>担当工程</th><td>{{ analysis.required_phases | join("、") }}</td></tr>
-    <tr><th>選考で重視</th><td><ul>{% for s in analysis.screening_points %}<li>{{ s }}</li>{% endfor %}</ul></td></tr>
-    <tr><th>人材像・能力</th><td><ul>{% for s in analysis.ideal_persona %}<li>{{ s }}</li>{% endfor %}</ul></td></tr>
-    <tr><th>冒頭で見せる経験</th><td>{{ analysis.lead_strategy }}</td></tr>
-    <tr><th>条件</th><td>{{ analysis.conditions }}</td></tr>
-  </table>
-
-  <h2>スキル〇×回答（〇直接経験 △近い・部分的 ×なし）</h2>
-  <table class="grid">
-    <tr><th style="width:9mm"></th><th style="width:44mm">要件</th><th>回答</th><th style="width:40mm">根拠の場所／補足</th></tr>
-    {% for c in resume.requirement_checks %}
-    <tr>
-      <td class="lv">{{ c.level }}</td>
-      <td>{{ "【必須】" if c.must else "【尚可】" }}{{ c.requirement }}</td>
-      <td>{{ c.answer }}</td>
-      <td>{{ c.evidence_location }}<br><span style="color:#555">{{ c.comment }}</span></td>
-    </tr>
-    {% endfor %}
-  </table>
-
-  <h2>本人コメント（エントリー用）</h2>
-  <p>{{ resume.entry_comment }}</p>
-
-  <h2>面接官が聞きたくなる質問</h2>
-  <ul>{% for q in resume.interview_hooks %}<li>{{ q }}</li>{% endfor %}</ul>
-
-  <h2>不足点・リスクと補い方</h2>
-  <ul>{% for g in resume.gaps_and_risks %}<li>{{ g }}</li>{% endfor %}</ul>
-
-  {% if source_url %}<p class="src">求人URL：{{ source_url }}</p>{% endif %}
-</div>
-{% endif %}
 
 </body>
 </html>

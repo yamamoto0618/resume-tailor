@@ -13,9 +13,7 @@ OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-5")
 OPENAI_REASONING_EFFORT = os.getenv("OPENAI_REASONING_EFFORT", "medium")
 
 CANDIDATE_FILE = Path(os.getenv("CANDIDATE_FILE", BACKEND_DIR / "app/data/candidate_kubota.json"))
-# "initials" (G.K) or "full" (窪田 吟). Initials are the SES skill-sheet norm and safer for public links.
-NAME_DISPLAY = os.getenv("NAME_DISPLAY", "initials")
-INCLUDE_RECRUITER_NOTES = os.getenv("INCLUDE_RECRUITER_NOTES", "true").lower() == "true"
+NAME_DISPLAY = os.getenv("NAME_DISPLAY", "full")
 
 OUTPUT_DIR = Path(os.getenv("OUTPUT_DIR", PROJECT_DIR / "output"))
 

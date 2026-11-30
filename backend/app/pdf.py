@@ -1,4 +1,5 @@
 """Merge fixed candidate facts with the LLM rewrite and render an A4 PDF (WeasyPrint)."""
+import re
 from datetime import date
 from pathlib import Path
 
@@ -10,58 +11,74 @@ from .schemas import JobAnalysis, TailoredResume
 
 TEMPLATES = Path(__file__).parent / "templates"
 
-# Skill-sheet style phase matrix (KNスキルシート)
-PHASE_COLUMNS = ["要件定義", "基本設計", "詳細設計", "実装・単体", "結合テスト", "総合テスト", "保守・運用"]
-PHASE_MAP = {
-    "要件定義": ["要件定義", "要件整理", "データ調査・分析"],
-    "基本設計": ["基本設計"],
-    "詳細設計": ["詳細設計"],
-    "実装・単体": ["実装", "開発", "単体テスト", "不具合改修", "コードレビュー", "環境構築"],
-    "結合テスト": ["テスト", "結合テスト"],
-    "総合テスト": ["総合テスト", "リリース"],
-    "保守・運用": ["保守", "運用", "問い合わせ対応", "障害調査"],
-}
+# Display order of skill categories; unknown categories go last in data order.
+CATEGORY_ORDER = ["言語・FW", "クラウド", "DB", "AI駆動開発", "ツール"]
+SKILLS_PER_ROW = 2
 
 
-def phase_flags(phases: list[str]) -> list[bool]:
-    return [any(k in p for p in phases for k in PHASE_MAP[col]) for col in PHASE_COLUMNS]
+def skill_rows(skills: list[dict]) -> list[dict]:
+    """Group by category and lay each category's items out SKILLS_PER_ROW per row.
+
+    Returns rows like {"cat": "言語・FW" | None, "span": 3, "cells": [skill|None, ...]}.
+    """
+    groups: dict[str, list] = {}
+    for s in skills:
+        groups.setdefault(s["category"], []).append(s)
+    ordered = [c for c in CATEGORY_ORDER if c in groups] + [c for c in groups if c not in CATEGORY_ORDER]
+
+    rows = []
+    for cat in ordered:
+        items = groups[cat]
+        chunks = [items[i:i + SKILLS_PER_ROW] for i in range(0, len(items), SKILLS_PER_ROW)]
+        for j, chunk in enumerate(chunks):
+            rows.append({
+                "cat": cat if j == 0 else None,
+                "span": len(chunks),
+                "cells": chunk + [None] * (SKILLS_PER_ROW - len(chunk)),
+            })
+    return rows
+
+
+_REF = re.compile(r"[（(]\s*項番\s*[0-9０-９]+(?:\s*[、,・]\s*[0-9０-９]+)*\s*[）)]|項番\s*[0-9０-９]+\s*(?:にて|で|の)?")
+
+
+def _clean(text: str | None) -> str | None:
+    """Safety net: the resume body must not contain 項番 references (they belong in the agent answers only)."""
+    if text is None:
+        return None
+    return re.sub(r"\s+([。、])", r"\1", _REF.sub("", text)).strip()
+
+
+def _clean_resume(r: TailoredResume) -> TailoredResume:
+    r = r.model_copy(deep=True)
+    r.summary = _clean(r.summary)
+    r.self_pr = [_clean(x) for x in r.self_pr]
+    for k in r.key_experiences:
+        k.evidence = _clean(k.evidence)
+    for p in r.projects:
+        p.overview, p.judgment, p.outcome = _clean(p.overview), _clean(p.judgment), _clean(p.outcome)
+        p.tasks = [_clean(x) for x in p.tasks]
+        p.efforts = [_clean(x) for x in p.efforts]
+    return r
 
 
 def build_context(candidate: dict, analysis: JobAnalysis, resume: TailoredResume, source_url: str | None) -> dict:
+    resume = _clean_resume(resume)
     rewrites = {p.id: p for p in resume.projects}
     projects = []
     for i, p in enumerate(candidate["projects"], 1):
         rw = rewrites.get(p["id"])
+        efforts = list(rw.efforts) if rw else list(p["efforts"])
+        if rw and rw.judgment:
+            efforts.insert(0, rw.judgment)  # judgment sentence first, same style as the rest
         projects.append({
             "no": i,
             "fact": p,  # fixed fields: period, title, team, role, phases, environment
-            "phase_flags": phase_flags(p["phases"]),
-            "detail_level": rw.detail_level if rw else "standard",
             "overview": rw.overview if rw else p["overview"],
             "tasks": rw.tasks if rw else p["tasks"],
-            "judgment": rw.judgment if rw else None,
-            "efforts": rw.efforts if rw else p["efforts"],
+            "efforts": efforts,
             "outcome": rw.outcome if rw else None,
         })
-
-    skill_groups: dict[str, list] = {}
-    for s in candidate["skills"]:
-        skill_groups.setdefault(s["category"], []).append(s)
-    groups = list(skill_groups.items())
-    half = (len(groups) + 1) // 2
-    # Two side-by-side columns like the original 実務経験 table
-    left, right = groups[:half], groups[half:]
-
-    def flatten(gs):
-        rows = []
-        for cat, items in gs:
-            for j, it in enumerate(items):
-                rows.append({"cat": cat if j == 0 else None, "span": len(items), **it})
-        return rows
-
-    lrows, rrows = flatten(left), flatten(right)
-    n = max(len(lrows), len(rrows))
-    skill_rows = [(lrows[i] if i < len(lrows) else None, rrows[i] if i < len(rrows) else None) for i in range(n)]
 
     name = candidate["name"] if config.NAME_DISPLAY == "full" else candidate["name_initial"]
     today = date.today()
@@ -69,14 +86,11 @@ def build_context(candidate: dict, analysis: JobAnalysis, resume: TailoredResume
         "name": name,
         "today": f"{today.year}年{today.month}月{today.day}日現在",
         "timeline": candidate["career_timeline"],
-        "skill_rows": skill_rows,
+        "skill_rows": skill_rows(candidate["skills"]),
+        "skills_per_row": SKILLS_PER_ROW,
         "certifications": candidate["certifications"],
         "resume": resume,
-        "analysis": analysis,
         "projects": projects,
-        "phase_columns": PHASE_COLUMNS,
-        "include_notes": config.INCLUDE_RECRUITER_NOTES,
-        "source_url": source_url,
     }
 
 
