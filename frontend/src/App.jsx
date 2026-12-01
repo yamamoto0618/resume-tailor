@@ -1,16 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 
-const PIPELINE = [
-  "求人ページを取得中",
-  "求人票を分析中",
-  "職務経歴書を作成中",
-  "事実確認中",
-  "整合性・自然さをレビュー中",
-  "指摘箇所を修正中",
-  "PDFを作成中",
-  "Google Driveへアップロード中",
-];
-
 export default function App() {
   const [url, setUrl] = useState("");
   const [jobText, setJobText] = useState("");
@@ -64,9 +53,9 @@ export default function App() {
         <p className="sub">求人URLから、窪田さんの経歴の骨格をもとに、求人の必須・尚可に合わせた比較用サンプル職務経歴書（PDF）を作成し、Google Driveで共有します。</p>
       </header>
 
-      {health && (!health.openai_key || (health.gdrive_enabled && !health.gdrive_token)) && (
+      {health && (!health.api_key || (health.gdrive_enabled && !health.gdrive_token)) && (
         <div className="warn">
-          {!health.openai_key && <div>OPENAI_API_KEY が未設定です（backend/.env）。</div>}
+          {!health.api_key && <div>OPENAI_API_KEY が未設定です（backend/.env）。</div>}
           {health.gdrive_enabled && !health.gdrive_token && (
             <div>Google Drive 未認証です：<code>cd backend && .venv/bin/python -m app.gdrive auth</code></div>
           )}
@@ -105,7 +94,7 @@ export default function App() {
       {job && (
         <div className="card">
           <ol className="steps">
-            {PIPELINE.filter((s) => job.steps.includes(s) || (running && s === job.steps.at(-1))).map((s, i, arr) => (
+            {job.steps.map((s, i, arr) => (
               <li key={s} className={running && i === arr.length - 1 ? "active" : "done"}>{s}</li>
             ))}
           </ol>
@@ -126,6 +115,14 @@ export default function App() {
                 <a className="big" href={`/api/jobs/${jobId}/pdf`}>PDFをダウンロード</a>
               )}
 
+              {res.usage && (
+                <p className="muted">
+                  {res.usage.source?.startsWith("new-category")
+                    ? `新カテゴリ「${res.analysis.category?.new_label || res.usage.source.split(":")[1]}」の基本職務経歴書を作成・保存し、求人に合わせて作成`
+                    : `カテゴリ「${res.usage.source?.split(":")[1]}」の基本職務経歴書から求人に合わせて作成`}
+                  {" ／ "}費用 約${res.usage.cost_usd?.toFixed(3)}（tokens: in {res.usage.input_tokens?.toLocaleString()}・cache {res.usage.cache_read_tokens?.toLocaleString()}・out {res.usage.output_tokens?.toLocaleString()}）
+                </p>
+              )}
               <h3>{res.analysis.job_title}</h3>
               <p className="muted">{res.analysis.archetype} ／ {res.analysis.industry} ／ {res.analysis.employment_type}</p>
               <p>{res.analysis.lead_strategy}</p>

@@ -1,14 +1,39 @@
-"""Three-step OpenAI pipeline: analyze job post -> write tailored resume -> fact-check (+1 revision)."""
+"""OpenAI pipeline: the strong model writes category bases once; the fast model analyzes, tailors and reviews every post."""
 import json
+import re
+import threading
 from pathlib import Path
 from typing import Callable
 
 from openai import OpenAI
 
 from . import config
-from .schemas import FactCheck, JobAnalysis, SampleResume, TailoredResume
+from .schemas import FactCheck, JobAnalysis, SampleResume, TailoredResume, TailorPatch
 
 KNOWLEDGE_DIR = Path(__file__).parent / "knowledge"
+
+# Token usage of the current job (each job runs in its own thread).
+_usage = threading.local()
+
+
+def reset_usage() -> None:
+    _usage.calls = []
+    _usage.source = "new"
+
+
+def get_usage() -> dict:
+    calls = getattr(_usage, "calls", [])
+    return {
+        "models": sorted({c.get("model", "") for c in calls}),
+        "calls": len(calls),
+        "input_tokens": sum(c["input"] for c in calls),
+        "cache_read_tokens": sum(c["cache_read"] for c in calls),
+        "cache_write_tokens": sum(c["cache_write"] for c in calls),
+        "output_tokens": sum(c["output"] for c in calls),
+        "cost_usd": round(sum(c["cost_usd"] for c in calls), 4),
+        "source": getattr(_usage, "source", "new"),
+        "per_call": calls,
+    }
 
 
 def _knowledge() -> str:
@@ -18,22 +43,83 @@ def _knowledge() -> str:
     return "\n\n".join(parts)
 
 
+_client_singleton: OpenAI | None = None
+
+
 def _client() -> OpenAI:
+    global _client_singleton
     if not config.OPENAI_API_KEY:
         raise RuntimeError("OPENAI_API_KEY が未設定です。backend/.env に設定してください。")
-    return OpenAI(api_key=config.OPENAI_API_KEY, timeout=600, max_retries=5)
+    if _client_singleton is None:
+        _client_singleton = OpenAI(api_key=config.OPENAI_API_KEY, timeout=900, max_retries=5)
+    return _client_singleton
 
 
-def _call(instructions: str, user_input: str, schema):
+# $ per 1M tokens: (input, cached input, output), standard tier - only for the cost estimate in usage
+PRICES = {
+    "gpt-6.2-sol": (2.00, 0.10, 10.00),
+    "gpt-6.1-sol": (2.00, 0.10, 10.00),
+    "gpt-6.1-terra": (1.00, 0.05, 5.00),
+    "gpt-6-luna": (0.10, 0.01, 0.50),
+    "gpt-5.6-terra": (2.00, 0.20, 12.00),
+    "gpt-5.6-luna": (0.20, 0.02, 1.20),
+}
+
+
+def _price(model: str) -> tuple[float, float, float]:
+    # responses report dated ids (e.g. "gpt-6-luna-2026-xx-xx"): match the longest known prefix
+    for k in sorted(PRICES, key=len, reverse=True):
+        if model.startswith(k):
+            return PRICES[k]
+    return (0.0, 0.0, 0.0)
+
+
+def _call(instructions: str, user_input: str, schema, strong: bool = False, stable: str | None = None):
+    """One structured-output request (OpenAI Responses API).
+
+    strong=True  -> OPENAI_MODEL_STRONG (category base resumes, once per category)
+    strong=False -> OPENAI_MODEL_FAST (analysis, tailoring, review of every post)
+    `stable`: long content that repeats across calls (e.g. a category base). It is placed right after the
+    instructions so the identical prefix hits OpenAI's automatic prompt cache (cached input ~1/10 price).
+    """
+    model = config.OPENAI_MODEL_STRONG if strong else config.OPENAI_MODEL_FAST
+    effort = config.OPENAI_EFFORT_STRONG if strong else config.OPENAI_EFFORT_FAST
     kwargs = {}
-    model = config.OPENAI_MODEL
-    if config.OPENAI_REASONING_EFFORT and (model.startswith("gpt-5") or model.startswith("o")):
-        kwargs["reasoning"] = {"effort": config.OPENAI_REASONING_EFFORT}
+    if effort:
+        kwargs["reasoning"] = {"effort": effort}
     resp = _client().responses.parse(
-        model=model, instructions=instructions, input=user_input, text_format=schema, **kwargs
+        model=model,
+        instructions=instructions,
+        input=(stable + "\n\n" + user_input) if stable else user_input,
+        text_format=schema,
+        # route same-step requests to the same cache shard -> more cache hits
+        prompt_cache_key=f"resume-{schema.__name__}",
+        **kwargs,
     )
+
+    u = resp.usage
+    cached = (getattr(getattr(u, "input_tokens_details", None), "cached_tokens", 0) or 0) if u else 0
+    inp = (u.input_tokens or 0) if u else 0
+    out = (u.output_tokens or 0) if u else 0
+    pi, pc, po = _price(resp.model or model)
+    if not hasattr(_usage, "calls"):
+        _usage.calls = []
+    _usage.calls.append({
+        "step": schema.__name__,
+        "model": resp.model or model,
+        "input": inp - cached,          # uncached input
+        "cache_read": cached,
+        "cache_write": 0,               # OpenAI caching has no write charge
+        "output": out,                  # includes reasoning tokens
+        "cost_usd": ((inp - cached) * pi + cached * pc + out * po) / 1_000_000,
+    })
+    if resp.status == "incomplete":
+        reason = getattr(resp.incomplete_details, "reason", "")
+        if reason == "content_filter":
+            raise RuntimeError("モデルがこのリクエストへの回答を拒否しました。求人本文の内容を確認してください。")
+        raise RuntimeError("出力が長すぎて途中で終了しました。再実行してください。")
     if resp.output_parsed is None:
-        raise RuntimeError("モデルの出力を解析できませんでした（拒否または不正なJSON）。")
+        raise RuntimeError("モデルの出力を解析できませんでした（拒否または不正なJSON）。再実行してください。")
     return resp.output_parsed
 
 
@@ -52,13 +138,27 @@ ANALYZE_INSTRUCTIONS = """あなたは日本のIT業務委託（フリーラン�
   「今回のこの機能なら、ここから任せられそうだ」と思わせられるか。
 - 求人票にない情報は推測で埋めず、不明と書く。
 
+# カテゴリ判定（category）
+カテゴリ＝「職種」×「中心となる技術スタック」。職務経歴書の土台（どの技術の案件を何年積んできたか）が共通になる単位。
+- 同じカテゴリの例：FastAPIとDjangoのPythonバックエンド／TerraformとCDKのAWSインフラ／Next.jsとReactのフロントエンド。
+- 別カテゴリの例：Flutterモバイルとネイティブ（Swift/Kotlin）モバイル／PythonバックエンドとPHP・Laravelバックエンド／
+  AWSインフラとGCPデータ基盤／LLMアプリ開発とRAGなしの一般的なPythonバックエンド（AIが中心なら別カテゴリ）。
+- 既存カテゴリ一覧の中に、中心スタックと職種が同じものがあれば matched_key にそのkeyを入れる。
+  一部の周辺技術（Firebase、Docker、CI/CD 等）が違うだけなら同じカテゴリ。
+- 該当がなければ matched_key=null とし、new_key / new_label を作る。
+
+# 既存カテゴリ一覧
+{categories}
+
 参考知識：
 {knowledge}
 """
 
 
-def analyze_job(job_text: str) -> JobAnalysis:
-    return _call(ANALYZE_INSTRUCTIONS.format(knowledge=_knowledge()), f"# 求人票\n{job_text}", JobAnalysis)
+def analyze_job(job_text: str, categories: list[dict]) -> JobAnalysis:
+    cats = "\n".join(f"- key={c['key']} ／ {c['label']} ／ 中心: {', '.join(c['primary_stack'])} ／ 土台の技術: {', '.join(c['covers'][:12])}"
+                     for c in categories) or "（まだありません）"
+    return _call(ANALYZE_INSTRUCTIONS.format(knowledge=_knowledge(), categories=cats), f"# 求人票\n{job_text}", JobAnalysis)
 
 
 # ---------------- Step 2 ----------------
@@ -211,9 +311,24 @@ IDEAL_INSTRUCTIONS = """あなたは日本のIT業務委託市場を熟知した
 """
 
 
-def write_ideal(candidate: dict, analysis: JobAnalysis, job_text: str, feedback: str | None = None) -> SampleResume:
+BASE_ADDENDUM = """
+
+# 今回はカテゴリの「基本職務経歴書」を作る
+- カテゴリ：{label}（中心技術：{stack}）。この基本職務経歴書を土台に、同カテゴリの今後の求人ごとに調整版を作る。
+- 下の求人票は、このカテゴリの最初の1件。この求人の必須はすべて満たしつつ、参考知識（直近の業務委託案件の分析）から見た
+  このカテゴリで一般的な必須・尚可も広くカバーする：中心技術は合計3年以上、よく求められる周辺技術（クラウド、DB、CI/CD、
+  テスト、AI駆動開発 等）も時代考証に合う範囲で複数案件に分散させる。
+- ただし自然さのルールは同じ（全尚可を満たさない、詰め込まない、文体、時代考証）。
+"""
+
+
+def write_ideal(candidate: dict, analysis: JobAnalysis, job_text: str, feedback: str | None = None,
+                base_for: tuple[str, list[str]] | None = None) -> SampleResume:
     from .skeleton import skeleton
 
+    instructions = IDEAL_INSTRUCTIONS.format(knowledge=_knowledge())
+    if base_for:
+        instructions += BASE_ADDENDUM.format(label=base_for[0], stack="、".join(base_for[1]))
     user = (
         "# 求人票（原文）\n" + job_text[:15000]
         + "\n\n# 求人分析\n" + analysis.model_dump_json(indent=1)
@@ -223,7 +338,7 @@ def write_ideal(candidate: dict, analysis: JobAnalysis, job_text: str, feedback:
     )
     if feedback:
         user += "\n\n# 前回の下書きへのレビュー指摘（すべて修正すること）\n" + feedback
-    return _call(IDEAL_INSTRUCTIONS.format(knowledge=_knowledge()), user, SampleResume)
+    return _call(instructions, user, SampleResume, strong=True)
 
 
 REVIEW_INSTRUCTIONS = """あなたは日本のIT業務委託案件の書類選考を長年担当してきた、厳しい現場責任者です。
@@ -246,7 +361,7 @@ REVIEW_INSTRUCTIONS = """あなたは日本のIT業務委託案件の書類選�
 """
 
 
-def review_ideal(candidate: dict, analysis: JobAnalysis, resume: SampleResume) -> FactCheck:
+def review_ideal(candidate: dict, analysis: JobAnalysis, resume: SampleResume, strong: bool = False) -> FactCheck:
     from .skeleton import fmt_months, merged_view, skeleton, skill_periods
 
     periods = {k: fmt_months(v) for k, v in skill_periods(candidate, resume).items()}
@@ -260,14 +375,77 @@ def review_ideal(candidate: dict, analysis: JobAnalysis, resume: SampleResume) -
         + "\n\n# サンプル職務経歴書（『システム表示』の項目は案件見出しに自動で表示されるので、本文に書く必要はない）\n"
         + json.dumps(body, ensure_ascii=False, indent=1)
     )
-    return _call(REVIEW_INSTRUCTIONS, user, FactCheck)
+    return _call(REVIEW_INSTRUCTIONS, user, FactCheck, strong=strong)
+
+
+TAILOR_INSTRUCTIONS = """あなたは日本のIT業務委託市場を熟知したキャリアアドバイザー兼テックリードです。
+採用担当者が応募者の書類と比較するための「理想的なサンプル職務経歴書」を、カテゴリの基本職務経歴書から、
+1件の求人に完全に合う形へ仕上げます。品質の基準は、ゼロから書いた場合と同じです。
+
+# 進め方
+1. 「要件の充足状況」（システムが案件期間から機械的に計算したもの）を確認する。
+   - × 経験なし／△ 年数不足 の【必須】は、すべて解消すること（最優先）。
+     時代考証に合う案件の技術・担当業務を差し替えて、その技術を使う案件と期間を確保する。
+     年数はシステムが skill_tags と開発環境の技術から自動計算する（案件期間の合計）。
+   - 【尚可】は7〜8割を満たし、関連の薄い1〜2個は満たさないままにする（全部満たすと不自然）。
+   - 「記述で示す」要件（一人称、合意形成、リード等）は、担当業務と本人の判断の一文で具体的に示す。
+2. project_patches には差し替える案件だけを、完全な形（全フィールド）で入れる。
+   - 要件の不足を埋める案件、求人の業務・業界に寄せる直近の関連案件（業界を寄せるのは直近1件程度）。
+   - 差し替えない案件は入れない（基本職務経歴書のまま使われる）。
+3. 職務要約・活かせる経験・自己PR・skill_table・〇×回答は、仕上がった全体に合わせて書き直す。
+
+# 変えてはいけないもの
+- 案件の数・順番・期間・所属・体制人数・キャリアの成長段階（骨格）。古い案件の担当範囲を広げすぎない。
+- 本人の仕事の進め方（基本職務経歴書と骨格にある判断の癖）。
+
+# 自然さ（AI生成っぽさを消す）
+- 求人票の要件文・言い回しを写さない。「求人」「貴社」「今回の案件」「項番N」「→」を本文に書かない。
+- 職務要約・自己PRは「です・ます」調の普通の文章。体言止めの連続、「/」での羅列は使わない。
+- 各案件の期間に実在した技術・バージョンだけを使う。同じサービスを2つの案件に分けない。
+- 数値成果は経歴全体で2〜3か所まで。案件の規模感は期間と体制人数に見合うものにする。
+- skill_table は技術名だけ（「REST API」のような概念は入れない）。
+
+# 参考知識
+{knowledge}
+"""
+
+
+def tailor_resume(candidate: dict, analysis: JobAnalysis, job_text: str, base: SampleResume, cov_text: str,
+                  feedback: str | None = None) -> SampleResume:
+    from .skeleton import merged_view, skeleton
+
+    body = base.model_dump(exclude={"projects", "requirement_checks", "entry_comment", "interview_hooks", "gaps_and_risks"})
+    body["projects"] = merged_view(candidate, base)
+    # Long, stable part (skeleton + category base) goes first and is cached across posts of the category.
+    stable = (
+        "# 経歴の骨格\n" + json.dumps(skeleton(candidate), ensure_ascii=False, indent=1)
+        + "\n\n# カテゴリの基本職務経歴書\n" + json.dumps(body, ensure_ascii=False, indent=1)
+    )
+    user = (
+        "# 求人票（原文）\n" + job_text[:15000]
+        + "\n\n# 求人分析\n" + analysis.model_dump_json(indent=1, exclude={"category"})
+        + "\n\n# 基本職務経歴書での要件の充足状況（システム計算）\n" + cov_text
+    )
+    if feedback:
+        user += "\n\n# 前回の仕上げへのレビュー指摘（すべて修正すること）\n" + feedback
+    patch: TailorPatch = _call(TAILOR_INSTRUCTIONS.format(knowledge=_knowledge()), user, TailorPatch, stable=stable)
+
+    r = base.model_copy(deep=True)
+    r.summary, r.key_experiences, r.self_pr = patch.summary, patch.key_experiences, patch.self_pr
+    r.skill_table, r.requirement_checks = patch.skill_table, patch.requirement_checks
+    r.entry_comment, r.interview_hooks, r.gaps_and_risks = patch.entry_comment, patch.interview_hooks, patch.gaps_and_risks
+    idx = {p.id: i for i, p in enumerate(r.projects)}
+    for pp in patch.project_patches:
+        if pp.id in idx:
+            r.projects[idx[pp.id]] = pp
+    return r
 
 
 def run_pipeline(candidate: dict, job_text: str, progress: Callable[[str], None] = lambda s: None):
-    progress("求人票を分析中")
-    analysis = analyze_job(job_text)
-    progress("職務経歴書を作成中")
     if config.RESUME_MODE != "ideal":
+        progress("求人票を分析中")
+        analysis = analyze_job(job_text, [])
+        progress("職務経歴書を作成中")
         resume = write_resume(candidate, analysis, job_text)
         progress("事実確認中")
         check = fact_check(candidate, resume)
@@ -277,26 +455,86 @@ def run_pipeline(candidate: dict, job_text: str, progress: Callable[[str], None]
             resume = write_resume(candidate, analysis, job_text, feedback=fb)
         return analysis, resume, check
 
+    from . import categories
     from .schemas import FactIssue
     from .skeleton import downgrade_unmet, tidy, validate
 
-    resume = tidy(write_ideal(candidate, analysis, job_text))
+    progress("求人票を分析中")
+    cats = categories.list_categories()
+    analysis = analyze_job(job_text, cats)
+    dec = analysis.category
+
+    # ① Decide the category (model proposes, code verifies the base really fits)
+    base_entry = categories.load(dec.matched_key) if dec.matched_key else None
+    if base_entry:
+        cov = categories.coverage(candidate, analysis, base_entry[1])
+        if cov["must_ratio"] < config.CATEGORY_MIN_MUST_COVERAGE:
+            progress(f"カテゴリ「{base_entry[0]['label']}」の土台では必須の充足が不足するため、新カテゴリとして作成します")
+            base_entry = None
+    if base_entry:
+        key, label = base_entry[0]["key"], base_entry[0]["label"]
+        _usage.source = f"category:{key}"
+    else:
+        stack = dec.primary_stack[:2]
+        if dec.matched_key or not dec.new_key:  # code overrode the model: name it after this post's own main stack
+            slug = "-".join(re.sub(r"[^a-z0-9]+", "", t.lower()) for t in stack) or datetime_stamp()
+            key = f"{ARCHETYPE_SLUG.get(analysis.archetype, 'other')}-{slug}"
+            label = f"{analysis.archetype}（{'・'.join(stack)}）"
+        else:
+            key, label = dec.new_key, dec.new_label or f"{analysis.archetype}（{'・'.join(stack)}）"
+        if categories.load(key):  # never overwrite an existing base
+            key = f"{key}-{datetime_stamp()}"
+        _usage.source = f"new-category:{key}"
+
+        # ② New category: build the base with the full quality loop, then save it
+        progress(f"新カテゴリ「{label}」の基本職務経歴書を作成中")
+        base = tidy(write_ideal(candidate, analysis, job_text, base_for=(label, dec.primary_stack)))
+        progress("基本職務経歴書をレビュー中")
+        review = review_ideal(candidate, analysis, base, strong=True)
+        issues = list(review.issues) + [FactIssue(location="自動チェック", problem=t, fix="指摘どおり修正")
+                                         for t in validate(candidate, analysis, base)]
+        if issues:
+            progress("基本職務経歴書を修正中")
+            fb = "\n".join(f"- [{i.location}] {i.problem} → {i.fix}" for i in issues)
+            base = tidy(write_ideal(candidate, analysis, job_text, feedback=fb, base_for=(label, dec.primary_stack)))
+        categories.save(key, label, dec.primary_stack, base, candidate)
+        base_entry = categories.load(key)
+
+    # ③ Tailor the base to this post (same strong model), with a machine-computed gap report
+    base = base_entry[1]
+    cov = categories.coverage(candidate, analysis, base)
+    progress(f"カテゴリ「{label}」の基本職務経歴書から求人に合わせて作成中")
+    resume = tidy(tailor_resume(candidate, analysis, job_text, base, categories.report_text(cov)))
+
+    # ④ Quality gate: strong-model review + deterministic checks, up to 2 targeted fixes
     progress("整合性・自然さをレビュー中")
     review = review_ideal(candidate, analysis, resume)
     rule_issues = validate(candidate, analysis, resume)
     all_issues = list(review.issues) + [FactIssue(location="自動チェック", problem=t, fix="指摘どおり修正") for t in rule_issues]
-
-    for _ in range(2):  # at most 2 revisions; the 2nd only if hard rules still fail
+    for _ in range(2):
         if not all_issues:
             break
         progress("指摘箇所を修正中")
         fb = "\n".join(f"- [{i.location}] {i.problem} → {i.fix}" for i in all_issues)
-        resume = tidy(write_ideal(candidate, analysis, job_text, feedback=fb))
+        resume = tidy(tailor_resume(candidate, analysis, job_text, base, categories.report_text(cov), feedback=fb))
         rule_issues = validate(candidate, analysis, resume)
         all_issues = [FactIssue(location="自動チェック", problem=t, fix="指摘どおり修正") for t in rule_issues]
 
+    categories.record_post(key, analysis.job_title)
     resume = downgrade_unmet(candidate, analysis, resume)
     check = FactCheck(ok=not review.issues and not rule_issues,
                       issues=list(review.issues) + [FactIssue(location="自動チェック(最終)", problem=t, fix="未解消")
                                                     for t in rule_issues])
     return analysis, resume, check
+
+
+ARCHETYPE_SLUG = {
+    "生成AI・エージェント開発": "ai", "バックエンド・API開発": "backend", "フルスタック・SaaS開発": "fullstack",
+    "クラウド基盤・SRE・インフラ": "infra", "データ基盤・データエンジニアリング": "data", "フロントエンド開発": "frontend",
+    "モバイルアプリ開発": "mobile", "テックリード・PL・上流": "lead", "保守運用・移行": "ops", "その他": "other",
+}
+
+
+def datetime_stamp() -> str:
+    from datetime import datetime
+    return datetime.now().strftime("%Y%m%d%H%M%S")

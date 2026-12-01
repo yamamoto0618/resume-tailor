@@ -7,7 +7,7 @@ from typing import Callable
 
 from . import config, gdrive
 from .fetcher import fetch_job_text
-from .llm import run_pipeline
+from .llm import get_usage, reset_usage, run_pipeline
 from .pdf import build_context, render_pdf
 
 
@@ -27,7 +27,9 @@ def generate(url: str | None, job_text: str | None, progress: Callable[[str], No
     else:
         raise ValueError("求人URLまたは求人本文が必要です。")
 
+    reset_usage()
     analysis, resume, check = run_pipeline(candidate, text, progress)
+    usage = get_usage()
 
     progress("PDFを作成中")
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -38,7 +40,7 @@ def generate(url: str | None, job_text: str | None, progress: Callable[[str], No
     (pdf_path.parent / "result.json").write_text(
         json.dumps(
             {"url": url, "job_text": text, "analysis": analysis.model_dump(), "resume": resume.model_dump(),
-             "fact_check": check.model_dump()},
+             "fact_check": check.model_dump(), "usage": usage},
             ensure_ascii=False, indent=1,
         ),
         encoding="utf-8",
@@ -54,6 +56,7 @@ def generate(url: str | None, job_text: str | None, progress: Callable[[str], No
     return {
         "pdf_path": str(pdf_path),
         "pdf_name": pdf_path.name,
+        "usage": {k: v for k, v in usage.items() if k != "per_call"},
         "drive": drive,
         "analysis": analysis.model_dump(),
         "requirement_checks": [c.model_dump() for c in resume.requirement_checks],

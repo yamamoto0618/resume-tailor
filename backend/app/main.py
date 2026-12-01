@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+import openai
 from pydantic import BaseModel
 
 from . import config
@@ -40,23 +41,36 @@ def _run(job_id: str, req: GenerateRequest):
         job["status"] = "done"
     except FetchError as e:
         job.update(status="error", error=str(e), need_text=True)
-    except Exception as e:  # surface any failure to the UI
-        traceback.print_exc()
-        msg = str(e)
-        if "credits" in msg or "insufficient_quota" in msg:
-            msg = "OpenAIのクレジットが残っていません。https://platform.openai.com/settings/organization/billing/ でチャージしてください。"
-        elif "APIConnectionError" in type(e).__name__:
-            msg = "OpenAI APIに接続できませんでした。ネットワークを確認して再実行してください。"
+    except openai.AuthenticationError:
+        job.update(status="error", error="OPENAI_API_KEY が正しくありません。backend/.env を確認してください。")
+    except openai.PermissionDeniedError:
+        job.update(status="error", error="このAPIキーでは指定のモデルを利用できません。OpenAI の Project 設定（Limits → 利用可能なモデル）を確認してください。")
+    except openai.NotFoundError:
+        job.update(status="error", error="モデル名が見つかりません。backend/.env の OPENAI_MODEL_* を確認してください。")
+    except openai.RateLimitError as e:
+        if "insufficient_quota" in str(e):
+            job.update(status="error", error="OpenAIのクレジット残高が不足しています。https://platform.openai.com/settings/organization/billing でチャージしてください。")
         else:
-            msg = f"{type(e).__name__}: {msg}"
+            job.update(status="error", error="OpenAI APIの利用上限に達しました。少し待ってから再実行してください。")
+    except openai.BadRequestError as e:
+        traceback.print_exc()
+        msg = e.message or str(e)
         job.update(status="error", error=msg)
+    except openai.APIStatusError as e:
+        traceback.print_exc()
+        job.update(status="error", error=f"OpenAI APIのエラー（{e.status_code}）。時間をおいて再実行してください。")
+    except openai.APIConnectionError:
+        job.update(status="error", error="OpenAI APIに接続できませんでした。ネットワークを確認して再実行してください。")
+    except Exception as e:  # surface any other failure to the UI
+        traceback.print_exc()
+        job.update(status="error", error=f"{type(e).__name__}: {e}")
 
 
 @app.get("/api/health")
 def health():
     return {
-        "openai_key": bool(config.OPENAI_API_KEY),
-        "model": config.OPENAI_MODEL,
+        "api_key": bool(config.OPENAI_API_KEY),
+        "model": f"{config.OPENAI_MODEL_STRONG}（カテゴリの基本） / {config.OPENAI_MODEL_FAST}（毎回）",
         "gdrive_enabled": config.GDRIVE_ENABLED,
         "gdrive_token": config.GDRIVE_TOKEN.exists(),
     }

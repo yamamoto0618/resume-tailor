@@ -13,6 +13,7 @@ def main():
     text = open(a.text_file, encoding="utf-8").read() if a.text_file else None
     r = generate(a.url, text, progress=lambda s: print("…", s, flush=True))
     print("PDF:", r["pdf_path"])
+    print("tokens:", r["usage"])
     if r["drive"]:
         print("Google Drive (PDF):", r["drive"]["file_url"])
         print("Google Drive (folder):", r["drive"]["folder_url"])

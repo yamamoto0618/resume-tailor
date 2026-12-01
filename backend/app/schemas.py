@@ -14,6 +14,14 @@ class Requirement(BaseModel):
     kind: Literal["技術", "工程", "業務領域", "マネジメント", "AI活用", "コミュニケーション", "その他"]
 
 
+class CategoryDecision(BaseModel):
+    matched_key: str | None = Field(description="既存カテゴリに該当すればそのkey。該当なしならnull")
+    new_key: str | None = Field(description="新規カテゴリの場合のkey（英小文字とハイフン。例：mobile-flutter, backend-python, infra-aws）。既存ならnull")
+    new_label: str | None = Field(description="新規カテゴリの表示名（例：モバイル（Flutter））。既存ならnull")
+    primary_stack: list[str] = Field(description="この求人の中心となる技術（言語・FW・プラットフォーム・クラウド）2〜5個")
+    reason: str = Field(description="判定理由（1文）")
+
+
 class JobAnalysis(BaseModel):
     job_title: str
     company_or_client: str | None = Field(description="企業名またはエンド業界。不明ならnull")
@@ -35,11 +43,13 @@ class JobAnalysis(BaseModel):
         "クラウド基盤・SRE・インフラ",
         "データ基盤・データエンジニアリング",
         "フロントエンド開発",
+        "モバイルアプリ開発",
         "テックリード・PL・上流",
         "保守運用・移行",
         "その他",
     ]
     lead_strategy: str = Field(description="この求人に対して職務経歴書の冒頭で何を先に見せるべきか（2〜3文）")
+    category: CategoryDecision
 
 
 # ---------- Step 2: tailored resume ----------
@@ -151,3 +161,20 @@ class SampleResume(BaseModel):
     entry_comment: str
     interview_hooks: list[str]
     gaps_and_risks: list[str] = Field(description="意図的に満たしていない尚可など、サンプルとしての留意点")
+
+
+# ---------- Tailoring a category base to one job post ----------
+
+class TailorPatch(BaseModel):
+    summary: str = Field(description="職務要約。3〜5文、220〜330字、です・ます調。項番参照禁止")
+    key_experiences: list[KeyExperience] = Field(description="活かせる経験・知識・技術。3〜5項目")
+    self_pr: list[str] = Field(description="自己PR。2〜4段落、各80〜160字、です・ます調。項番参照禁止")
+    project_patches: list[SampleProject] = Field(
+        description="差し替える案件だけを完全な形で（id は差し替え対象）。要件の不足を埋める案件と、"
+        "言い回しを求人の業務に寄せる直近・関連案件。通常2〜4件、不足が大きければそれ以上"
+    )
+    skill_table: list[SkillCategory] = Field(description="差し替え後の案件に合わせた実務経験表。4〜6カテゴリ、12〜20技術")
+    requirement_checks: list[RequirementCheck]
+    entry_comment: str
+    interview_hooks: list[str]
+    gaps_and_risks: list[str]
