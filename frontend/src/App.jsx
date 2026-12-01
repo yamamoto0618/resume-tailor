@@ -48,17 +48,7 @@ export default function App() {
 
   return (
     <div className="wrap">
-<<<<<<< Updated upstream
-      <header>
-        <h1>業務委託 職務経歴書ジェネレーター</h1>
-        <p className="sub">求人URLから、窪田さんの経歴の骨格をもとに、求人の必須・尚可に合わせた比較用サンプル職務経歴書（PDF）を作成し、Google Driveで共有します。</p>
-      </header>
-
       {health && (!health.api_key || (health.gdrive_enabled && !health.gdrive_token)) && (
-=======
-      
-      {health && (!health.openai_key || (health.gdrive_enabled && !health.gdrive_token)) && (
->>>>>>> Stashed changes
         <div className="warn">
           {!health.api_key && <div>OPENAI_API_KEY が未設定です（backend/.env）。</div>}
           {health.gdrive_enabled && !health.gdrive_token && (
