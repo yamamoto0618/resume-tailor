@@ -5,6 +5,8 @@ const PIPELINE = [
   "求人票を分析中",
   "職務経歴書を作成中",
   "事実確認中",
+  "整合性・自然さをレビュー中",
+  "指摘箇所を修正中",
   "PDFを作成中",
   "Google Driveへアップロード中",
 ];
@@ -59,7 +61,7 @@ export default function App() {
     <div className="wrap">
       <header>
         <h1>業務委託 職務経歴書ジェネレーター</h1>
-        <p className="sub">求人URLから、窪田さんの経歴をもとに求人ごとのサンプル職務経歴書（PDF）を作成し、Google Driveで共有します。</p>
+        <p className="sub">求人URLから、窪田さんの経歴の骨格をもとに、求人の必須・尚可に合わせた比較用サンプル職務経歴書（PDF）を作成し、Google Driveで共有します。</p>
       </header>
 
       {health && (!health.openai_key || (health.gdrive_enabled && !health.gdrive_token)) && (
@@ -106,9 +108,6 @@ export default function App() {
             {PIPELINE.filter((s) => job.steps.includes(s) || (running && s === job.steps.at(-1))).map((s, i, arr) => (
               <li key={s} className={running && i === arr.length - 1 ? "active" : "done"}>{s}</li>
             ))}
-            {job.steps.includes("事実確認中") && job.steps.includes("事実誤りを修正中") && (
-              <li className="done">事実誤りを修正</li>
-            )}
           </ol>
           {job.status === "error" && <div className="err">{job.error}</div>}
           {res && (
@@ -144,7 +143,7 @@ export default function App() {
                 </tbody>
               </table>
               {res.fact_issues_fixed.length > 0 && (
-                <p className="muted">事実確認で {res.fact_issues_fixed.length} 件の表現を修正しました。</p>
+                <p className="muted">レビューで {res.fact_issues_fixed.length} 件の指摘を修正しました。</p>
               )}
             </div>
           )}

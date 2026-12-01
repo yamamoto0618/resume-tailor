@@ -22,3 +22,7 @@ GDRIVE_CLIENT_SECRET = Path(os.getenv("GDRIVE_CLIENT_SECRET", BACKEND_DIR / "cre
 GDRIVE_TOKEN = Path(os.getenv("GDRIVE_TOKEN", BACKEND_DIR / "credentials/token.json"))
 # Optional: put every per-job folder under this Drive folder.
 GDRIVE_PARENT_FOLDER_ID = os.getenv("GDRIVE_PARENT_FOLDER_ID", "") or None
+
+# "ideal": keep Kubota's career skeleton, re-target project content/stack/industry to each job (comparison sample)
+# "factual": only re-word Kubota's real projects
+RESUME_MODE = os.getenv("RESUME_MODE", "ideal")

@@ -8,6 +8,7 @@
     size: A4;
     margin: 18mm 16mm 16mm 16mm;
     @bottom-right { content: counter(page) " / " counter(pages); font-size: 8.5pt; font-weight: bold; }
+    @bottom-left { content: string(footer); font-size: 7pt; color: #888; }
   }
   * { box-sizing: border-box; }
   body { font-family: "Noto Sans CJK JP", "Noto Sans JP", sans-serif; font-size: 9.6pt; line-height: 1.6; color: #111; }
@@ -56,6 +57,7 @@
 </head>
 <body>
 
+{% if footer %}<div style="string-set: footer content(); height: 0; overflow: hidden; font-size: 0">{{ footer }}</div>{% endif %}
 <h1>職務経歴書</h1>
 <div class="meta">
   {{ today }}<br>

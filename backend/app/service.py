@@ -34,7 +34,7 @@ def generate(url: str | None, job_text: str | None, progress: Callable[[str], No
     name = candidate["name_initial"] if config.NAME_DISPLAY != "full" else candidate["name"].replace(" ", "")
     base = f"職務経歴書_{name}_{_safe(analysis.job_title)}_{stamp}"
     pdf_path = config.OUTPUT_DIR / base / f"{base}.pdf"
-    render_pdf(build_context(candidate, analysis, resume, url), pdf_path)
+    pdf_path.parent.mkdir(parents=True, exist_ok=True)
     (pdf_path.parent / "result.json").write_text(
         json.dumps(
             {"url": url, "job_text": text, "analysis": analysis.model_dump(), "resume": resume.model_dump(),
@@ -43,6 +43,8 @@ def generate(url: str | None, job_text: str | None, progress: Callable[[str], No
         ),
         encoding="utf-8",
     )
+
+    render_pdf(build_context(candidate, analysis, resume, url), pdf_path)
 
     drive = None
     if config.GDRIVE_ENABLED:

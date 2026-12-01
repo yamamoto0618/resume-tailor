@@ -42,7 +42,14 @@ def _run(job_id: str, req: GenerateRequest):
         job.update(status="error", error=str(e), need_text=True)
     except Exception as e:  # surface any failure to the UI
         traceback.print_exc()
-        job.update(status="error", error=f"{type(e).__name__}: {e}")
+        msg = str(e)
+        if "credits" in msg or "insufficient_quota" in msg:
+            msg = "OpenAIのクレジットが残っていません。https://platform.openai.com/settings/organization/billing/ でチャージしてください。"
+        elif "APIConnectionError" in type(e).__name__:
+            msg = "OpenAI APIに接続できませんでした。ネットワークを確認して再実行してください。"
+        else:
+            msg = f"{type(e).__name__}: {msg}"
+        job.update(status="error", error=msg)
 
 
 @app.get("/api/health")

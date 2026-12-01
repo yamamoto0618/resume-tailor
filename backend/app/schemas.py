@@ -104,3 +104,50 @@ class FactIssue(BaseModel):
 class FactCheck(BaseModel):
     ok: bool
     issues: list[FactIssue]
+
+
+# ---------- Ideal-sample mode: Kubota's career skeleton, content re-targeted to the job ----------
+
+PHASES = Literal[
+    "要件定義", "要件整理", "基本設計", "詳細設計", "実装", "単体テスト", "結合テスト", "総合テスト",
+    "テスト", "リリース", "環境構築", "運用保守", "障害対応", "コードレビュー", "技術検証",
+]
+
+
+class EnvGroup(BaseModel):
+    label: str = Field(description="【】の見出し。例：言語・FW／モバイル／OS・サーバ／DB／クラウド／ツール")
+    items: list[str] = Field(description="バージョンはその時期に実在したものだけ（例：2020年ならSwift 5.2、Flutter 1.22）")
+
+
+class SampleProject(BaseModel):
+    id: str = Field(description="骨格の案件ID（p1〜）。全案件を1回ずつ、同じ順番で")
+    title: str = Field(description="案件名。実在の職務経歴書にありそうな素朴な名前（例：『店舗向け在庫管理アプリの新規開発』）")
+    industry: str = Field(description="業界・ドメイン（短く）")
+    team_breakdown: str | None = Field(description="体制の内訳（例：PM1名、iOS2名、Android2名、サーバ3名）。人数合計は骨格の人数と一致。不要ならnull")
+    role: str
+    phases: list[PHASES]
+    environment: list[EnvGroup]
+    skill_tags: list[str] = Field(
+        description="この案件で実務として使った主要技術の正規名（スキル年数の集計に使う）。例：Flutter, Dart, Kotlin, Swift, Firebase, AWS"
+    )
+    overview: str = Field(description="概要2〜3文。サービス内容と、この案件の状況・制約")
+    tasks: list[str] = Field(description="担当業務。重要案件4〜6、その他2〜4")
+    efforts: list[str] = Field(description="主な取り組み・工夫した点。先頭は本人の判断が見える一文。重要案件2〜4、その他1〜2")
+    outcome: str | None = Field(description="成果。数値を使うのは経歴全体で2〜3案件まで。比較条件付き。なければ誰にとって何が変わったか、またはnull")
+
+
+class SkillCategory(BaseModel):
+    category: str = Field(description="例：言語・FW／モバイル／クラウド／DB／AI駆動開発／ツール")
+    skills: list[str] = Field(description="skill_tags に出てくる正規名のみ。期間はシステムが案件期間から自動計算する")
+
+
+class SampleResume(BaseModel):
+    summary: str = Field(description="職務要約。3〜5文、220〜330字。項番参照禁止")
+    key_experiences: list[KeyExperience] = Field(description="活かせる経験・知識・技術。3〜5項目")
+    self_pr: list[str] = Field(description="自己PR。2〜4段落、各80〜160字。項番参照禁止")
+    projects: list[SampleProject]
+    skill_table: list[SkillCategory] = Field(description="実務経験表。4〜6カテゴリ、合計12〜20技術")
+    requirement_checks: list[RequirementCheck] = Field(description="必須・尚可の全要件（このサンプル経歴での充足）")
+    entry_comment: str
+    interview_hooks: list[str]
+    gaps_and_risks: list[str] = Field(description="意図的に満たしていない尚可など、サンプルとしての留意点")
