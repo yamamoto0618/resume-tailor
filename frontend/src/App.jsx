@@ -112,10 +112,7 @@ export default function App() {
 
               {res.usage && (
                 <p className="muted">
-                  {res.usage.source?.startsWith("new-category")
-                    ? `新カテゴリ「${res.analysis.category?.new_label || res.usage.source.split(":")[1]}」の基本職務経歴書を作成・保存し、求人に合わせて作成`
-                    : `カテゴリ「${res.usage.source?.split(":")[1]}」の基本職務経歴書から求人に合わせて作成`}
-                  {" ／ "}費用 約${res.usage.cost_usd?.toFixed(3)}（tokens: in {res.usage.input_tokens?.toLocaleString()}・cache {res.usage.cache_read_tokens?.toLocaleString()}・out {res.usage.output_tokens?.toLocaleString()}）
+                  AI呼び出し {res.usage.calls} 回{" ／ "}費用 約${res.usage.cost_usd?.toFixed(3)}（tokens: in {res.usage.input_tokens?.toLocaleString()}・cache {res.usage.cache_read_tokens?.toLocaleString()}・out {res.usage.output_tokens?.toLocaleString()}）
                 </p>
               )}
               <h3>{res.analysis.job_title}</h3>
@@ -135,7 +132,7 @@ export default function App() {
                 </tbody>
               </table>
               {res.fact_issues_fixed.length > 0 && (
-                <p className="muted">レビューで {res.fact_issues_fixed.length} 件の指摘を修正しました。</p>
+                <p className="muted">自動チェックで未解消の指摘が {res.fact_issues_fixed.length} 件あります。</p>
               )}
             </div>
           )}

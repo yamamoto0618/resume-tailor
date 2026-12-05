@@ -14,14 +14,6 @@ class Requirement(BaseModel):
     kind: Literal["技術", "工程", "業務領域", "マネジメント", "AI活用", "コミュニケーション", "その他"]
 
 
-class CategoryDecision(BaseModel):
-    matched_key: str | None = Field(description="既存カテゴリに該当すればそのkey。該当なしならnull")
-    new_key: str | None = Field(description="新規カテゴリの場合のkey（英小文字とハイフン。例：mobile-flutter, backend-python, infra-aws）。既存ならnull")
-    new_label: str | None = Field(description="新規カテゴリの表示名（例：モバイル（Flutter））。既存ならnull")
-    primary_stack: list[str] = Field(description="この求人の中心となる技術（言語・FW・プラットフォーム・クラウド）2〜5個")
-    reason: str = Field(description="判定理由（1文）")
-
-
 class JobAnalysis(BaseModel):
     job_title: str
     company_or_client: str | None = Field(description="企業名またはエンド業界。不明ならnull")
@@ -49,7 +41,6 @@ class JobAnalysis(BaseModel):
         "その他",
     ]
     lead_strategy: str = Field(description="この求人に対して職務経歴書の冒頭で何を先に見せるべきか（2〜3文）")
-    category: CategoryDecision
 
 
 # ---------- Step 2: tailored resume ----------
@@ -125,20 +116,20 @@ PHASES = Literal[
 
 
 class EnvGroup(BaseModel):
-    label: str = Field(description="【】の見出し。例：言語・FW／モバイル／OS・サーバ／DB／クラウド／ツール")
-    items: list[str] = Field(description="バージョンはその時期に実在したものだけ（例：2020年ならSwift 5.2、Flutter 1.22）")
+    label: str = Field(description="【】の見出し。例：ネットワーク機器／監視／セキュリティ／OS・サーバ／言語・FW／DB／クラウド／ツール（求人の職種に合わせる）")
+    items: list[str] = Field(description="製品・技術名。バージョンはその時期に実在したものだけ")
 
 
 class SampleProject(BaseModel):
-    id: str = Field(description="骨格の案件ID（p1〜）。全案件を1回ずつ、同じ順番で")
-    title: str = Field(description="案件名。実在の職務経歴書にありそうな素朴な名前（例：『店舗向け在庫管理アプリの新規開発』）")
+    id: str = Field(description="骨格の案件ID（p1〜）。全案件を1回ずつ、同じ順番で。すべて求人の職種の実務経験として書く")
+    title: str = Field(description="案件名。実在の職務経歴書にありそうな素朴な名前（例：『製造業向け社内ネットワークの運用保守』『店舗向け在庫管理アプリの新規開発』）")
     industry: str = Field(description="業界・ドメイン（短く）")
-    team_breakdown: str | None = Field(description="体制の内訳（例：PM1名、iOS2名、Android2名、サーバ3名）。人数合計は骨格の人数と一致。不要ならnull")
+    team_breakdown: str | None = Field(description="体制の内訳（例：リーダー1名、構築2名、運用3名）。人数合計は骨格の人数と一致。不要ならnull")
     role: str
     phases: list[PHASES]
     environment: list[EnvGroup]
     skill_tags: list[str] = Field(
-        description="この案件で実務として使った主要技術の正規名（スキル年数の集計に使う）。例：Flutter, Dart, Kotlin, Swift, Firebase, AWS"
+        description="この案件で実務として使った主要技術・製品の正規名（スキル年数の集計に使う）。例：Cisco IOS, Zabbix, FortiGate, AWS, Flutter"
     )
     overview: str = Field(description="概要2〜3文。サービス内容と、この案件の状況・制約")
     tasks: list[str] = Field(description="担当業務。重要案件4〜6、その他2〜4")
@@ -147,34 +138,17 @@ class SampleProject(BaseModel):
 
 
 class SkillCategory(BaseModel):
-    category: str = Field(description="例：言語・FW／モバイル／クラウド／DB／AI駆動開発／ツール")
+    category: str = Field(description="例：ネットワーク機器／監視／セキュリティ／クラウド／言語・FW／DB／ツール（求人の職種に合わせる）")
     skills: list[str] = Field(description="skill_tags に出てくる正規名のみ。期間はシステムが案件期間から自動計算する")
 
 
 class SampleResume(BaseModel):
-    summary: str = Field(description="職務要約。3〜5文、220〜330字。項番参照禁止")
-    key_experiences: list[KeyExperience] = Field(description="活かせる経験・知識・技術。3〜5項目")
-    self_pr: list[str] = Field(description="自己PR。2〜4段落、各80〜160字。項番参照禁止")
+    summary: str = Field(description="職務要約。この求人に最もマッチする人物だと分かる3〜5文、220〜330字、です・ます調。経験がない旨は書かない。項番参照禁止")
+    key_experiences: list[KeyExperience] = Field(description="活かせる経験・知識・技術。3〜5項目。経験がない旨は書かない")
+    self_pr: list[str] = Field(description="自己PR。2〜4段落、各80〜160字、です・ます調。経験がない旨は書かない。項番参照禁止")
     projects: list[SampleProject]
     skill_table: list[SkillCategory] = Field(description="実務経験表。4〜6カテゴリ、合計12〜20技術")
     requirement_checks: list[RequirementCheck] = Field(description="必須・尚可の全要件（このサンプル経歴での充足）")
     entry_comment: str
     interview_hooks: list[str]
-    gaps_and_risks: list[str] = Field(description="意図的に満たしていない尚可など、サンプルとしての留意点")
-
-
-# ---------- Tailoring a category base to one job post ----------
-
-class TailorPatch(BaseModel):
-    summary: str = Field(description="職務要約。3〜5文、220〜330字、です・ます調。項番参照禁止")
-    key_experiences: list[KeyExperience] = Field(description="活かせる経験・知識・技術。3〜5項目")
-    self_pr: list[str] = Field(description="自己PR。2〜4段落、各80〜160字、です・ます調。項番参照禁止")
-    project_patches: list[SampleProject] = Field(
-        description="差し替える案件だけを完全な形で（id は差し替え対象）。要件の不足を埋める案件と、"
-        "言い回しを求人の業務に寄せる直近・関連案件。通常2〜4件、不足が大きければそれ以上"
-    )
-    skill_table: list[SkillCategory] = Field(description="差し替え後の案件に合わせた実務経験表。4〜6カテゴリ、12〜20技術")
-    requirement_checks: list[RequirementCheck]
-    entry_comment: str
-    interview_hooks: list[str]
-    gaps_and_risks: list[str]
+    gaps_and_risks: list[str] = Field(description="面談で深掘りされそうな点など、サンプルとしての留意点（本文には書かない）")

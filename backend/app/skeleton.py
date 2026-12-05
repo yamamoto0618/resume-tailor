@@ -46,8 +46,6 @@ def skeleton(candidate: dict) -> list[dict]:
             "headcount": headcount(p),
             "original_role": p["role"],
             "original_phases": p["phases"],
-            "original_title": p["title"],
-            "original_industry": p["industry"],
             "original_way_of_working": p["efforts"] + p.get("metrics", []),
         })
     return out
@@ -116,6 +114,8 @@ def lookup_period(periods: dict[str, int], name: str) -> int | None:
 _YEARS = re.compile(r"(\d+(?:\.\d+)?)\s*年以上")
 _META = re.compile(r"(期間|所属|体制)\s*[：:]")
 NOT_A_SKILL = {"restapi", "api", "rest", "webapi"}
+_NEGATIVE = re.compile(r"(確認できません|確認できない|未経験ですが|未経験のため|経験はありません|経験がありません|経験はない|経験がない|"
+                       r"経験こそ|直接の経験|携わったことはありません|ではありませんが)")
 
 
 def merged_view(candidate: dict, resume: SampleResume) -> list[dict]:
@@ -154,10 +154,16 @@ def validate(candidate: dict, analysis, resume: SampleResume) -> list[str]:
                           f"{fmt_months(need)}に足りない。時代考証に合う範囲で、{best} を使う案件を増やす"
                           f"（その案件の内容・環境・skill_tags も一貫させる）。")
 
-    nice = [c for c in resume.requirement_checks if not c.must]
-    if len(nice) >= 3 and all(c.level == "〇" for c in nice):
-        issues.append("尚可がすべて〇で不自然。関連の薄い尚可を1〜2個、経験なし（×）か浅い経験（△）のままにし、"
-                      "案件の記述と requirement_checks をそれに合わせる。")
+    # the body must read as someone who has done this job: no admissions of missing experience
+    body = {"職務要約": resume.summary, "自己PR": " ".join(resume.self_pr),
+            "活かせる経験": " ".join(k.evidence for k in resume.key_experiences)}
+    for i, sp in enumerate(resume.projects, 1):
+        body[f"項番{i}"] = " ".join([sp.overview, *sp.tasks, *sp.efforts, sp.outcome or ""])
+    for where, txt in body.items():
+        m = _NEGATIVE.search(txt)
+        if m:
+            issues.append(f"{where}に経験不足を示す表現「{m.group(0)}」がある。求人の業務を実際に経験した人物として、"
+                          "具体的な担当業務で書き直す（留意点は gaps_and_risks にだけ書く）。")
 
     # compare the Japanese "service" words only: drop tech names (ASCII), brackets and generic words
     generic = (r"(システム|アプリ|サービス|開発|機能|追加|改修|保守|運用|向け|新規|支援|基盤|構築|管理|移行|段階的|"
@@ -167,7 +173,7 @@ def validate(candidate: dict, analysis, resume: SampleResume) -> list[str]:
         for j in range(i + 1, len(titles)):
             if _lcs(titles[i], titles[j]) >= 3:
                 issues.append(f"項番{i + 1}と項番{j + 1}が同じサービスに見える（{resume.projects[i].title}／{resume.projects[j].title}）。"
-                              "案件ごとに別のサービス・クライアントにする（求人の業界は直近1案件程度に）。")
+                              "案件ごとに別のサービス・クライアントにする。")
 
     # copied job-post wording (Japanese part only, so tech names don't count)
     jp = lambda t: re.sub(r"[\x00-\x7F（）()「」、。・／/]", "", t)
@@ -175,7 +181,7 @@ def validate(candidate: dict, analysis, resume: SampleResume) -> list[str]:
              "活かせる経験": " ".join(k.evidence for k in resume.key_experiences)}
     for req in analysis.must_requirements + analysis.nice_requirements:
         for where, txt in prose.items():
-            if _lcs(jp(req.text), jp(txt)) >= 8:
+            if _lcs(jp(req.text), jp(txt)) >= 12:  # near-verbatim only; short overlaps are fine
                 issues.append(f"{where}が求人の要件文「{req.text}」の言い回しをほぼそのまま使っている。"
                               "同じ事実を本人の経験の言葉（具体的な対象・行為）で言い換える。")
 
