@@ -191,10 +191,26 @@ def validate(candidate: dict, analysis, resume: SampleResume) -> list[str]:
     return issues
 
 
+# bracketed notes like 【採用比較用・架空サンプル】 / （架空サンプル） / [サンプル]: the document must read as a real resume
+_LABEL = re.compile(r"[【\[［（(〔][^】\]］）)〕]{0,20}(サンプル|架空|比較用)[^】\]］）)〕]{0,20}[】\]］）)〕]\s*")
+
+
+def strip_labels(text: str) -> str:
+    return _LABEL.sub("", text).strip()
+
+
 def tidy(resume: SampleResume) -> SampleResume:
     """Silent cleanups that don't need the LLM."""
     r = resume.model_copy(deep=True)
+    r.summary = strip_labels(r.summary)
+    r.self_pr = [strip_labels(x) for x in r.self_pr]
+    for k in r.key_experiences:
+        k.evidence = strip_labels(k.evidence)
     for p in r.projects:
+        p.title, p.overview = strip_labels(p.title), strip_labels(p.overview)
+        p.tasks = [strip_labels(x) for x in p.tasks]
+        p.efforts = [strip_labels(x) for x in p.efforts]
+        p.outcome = strip_labels(p.outcome) if p.outcome else p.outcome
         p.phases = list(dict.fromkeys(p.phases))
         p.overview = re.sub(r"^\s*(期間|所属|体制)\s*[：:][^。]*?(?:｜|。)", "", p.overview).strip()
         p.overview = re.sub(r"^\s*(所属|体制)\s*[：:][^。]*?(?:｜|。)", "", p.overview).strip()
