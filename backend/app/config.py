@@ -15,6 +15,12 @@ OPENAI_MODEL_FAST = os.getenv("OPENAI_MODEL_FAST", "gpt-6-luna")
 OPENAI_EFFORT_STRONG = os.getenv("OPENAI_EFFORT_STRONG", "high")
 OPENAI_EFFORT_FAST = os.getenv("OPENAI_EFFORT_FAST", "medium")
 
+# Footer balance. OpenAI exposes no balance API for normal keys: balance = OPENAI_CREDIT_USD - spend since OPENAI_CREDIT_SINCE.
+OPENAI_CREDIT_USD = float(os.getenv("OPENAI_CREDIT_USD")) if os.getenv("OPENAI_CREDIT_USD") else None
+OPENAI_CREDIT_SINCE = os.getenv("OPENAI_CREDIT_SINCE", "")  # e.g. 2026-12-01 (empty = start of this month)
+# Optional admin key (platform.openai.com > Admin keys): org-wide spend from the Costs API instead of this app's own.
+OPENAI_ADMIN_KEY = os.getenv("OPENAI_ADMIN_KEY", "")
+
 CANDIDATE_FILE = Path(os.getenv("CANDIDATE_FILE", BACKEND_DIR / "app/data/candidate_kubota.json"))
 NAME_DISPLAY = os.getenv("NAME_DISPLAY", "full")
 

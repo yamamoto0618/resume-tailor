@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 import openai
 from pydantic import BaseModel
 
-from . import config
+from . import billing, config, llm
 from .fetcher import FetchError
 from .service import generate
 
@@ -34,6 +34,12 @@ def _run(job_id: str, req: GenerateRequest):
     job = JOBS[job_id]
 
     def progress(step: str):
+        job["live_cost_usd"] = llm.get_usage()["cost_usd"]
+        # Pause takes effect between steps (an OpenAI request already sent can't be paused mid-way).
+        if not job["resume_event"].is_set():
+            job["waiting"] = True
+            job["resume_event"].wait()
+            job["waiting"] = False
         job["steps"].append(step)
 
     try:
@@ -70,7 +76,7 @@ def _run(job_id: str, req: GenerateRequest):
 def health():
     return {
         "api_key": bool(config.OPENAI_API_KEY),
-        "model": f"{config.OPENAI_MODEL_STRONG}（カテゴリの基本） / {config.OPENAI_MODEL_FAST}（毎回）",
+        "model": f"{config.OPENAI_MODEL_STRONG}（作成） / {config.OPENAI_MODEL_FAST}（分析）",
         "gdrive_enabled": config.GDRIVE_ENABLED,
         "gdrive_token": config.GDRIVE_TOKEN.exists(),
     }
@@ -81,16 +87,49 @@ def start(req: GenerateRequest):
     if not (req.url or (req.job_text and req.job_text.strip())):
         raise HTTPException(400, "求人URLまたは求人本文を入力してください。")
     job_id = uuid.uuid4().hex[:12]
-    JOBS[job_id] = {"status": "running", "steps": [], "result": None, "error": None, "need_text": False}
+    ev = threading.Event()
+    ev.set()
+    JOBS[job_id] = {"status": "running", "steps": [], "result": None, "error": None, "need_text": False,
+                    "paused": False, "waiting": False, "live_cost_usd": 0.0, "resume_event": ev}
     threading.Thread(target=_run, args=(job_id, req), daemon=True).start()
     return {"job_id": job_id}
 
 
-@app.get("/api/jobs/{job_id}")
-def status(job_id: str):
+def _job(job_id: str) -> dict:
     if job_id not in JOBS:
         raise HTTPException(404, "job not found")
     return JOBS[job_id]
+
+
+def _public(job: dict) -> dict:
+    return {k: v for k, v in job.items() if k != "resume_event"}
+
+
+@app.get("/api/jobs/{job_id}")
+def status(job_id: str):
+    return _public(_job(job_id))
+
+
+@app.post("/api/jobs/{job_id}/pause")
+def pause(job_id: str):
+    job = _job(job_id)
+    if job["status"] == "running":
+        job["paused"] = True
+        job["resume_event"].clear()
+    return _public(job)
+
+
+@app.post("/api/jobs/{job_id}/resume")
+def resume(job_id: str):
+    job = _job(job_id)
+    job["paused"] = False
+    job["resume_event"].set()
+    return _public(job)
+
+
+@app.get("/api/billing")
+def billing_summary():
+    return billing.summary()
 
 
 @app.get("/api/jobs/{job_id}/pdf")

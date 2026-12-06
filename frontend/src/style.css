@@ -9,7 +9,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text);
   font-family: "Noto Sans JP", "Hiragino Sans", system-ui, sans-serif; line-height: 1.6; }
-.wrap { max-width: 860px; margin: 0 auto; padding: 32px 16px 64px; }
+.wrap { max-width: 860px; margin: 0 auto; padding: 32px 16px 96px; }
 h1 { font-size: 22px; margin: 0 0 4px; }
 .sub, .muted, .meta { color: var(--muted); font-size: 13px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-top: 16px;
@@ -37,3 +37,7 @@ td { border-top: 1px solid var(--line); padding: 6px 8px; vertical-align: top; }
 td.lv { width: 32px; text-align: center; font-weight: 700; }
 .lv-〇 { color: var(--ok); } .lv-△ { color: #c98a00; } .lv-× { color: var(--err); }
 code { font-size: 12px; }
+button.secondary { background: none; color: var(--accent); border: 1px solid var(--accent); }
+.billing { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 20px; flex-wrap: wrap; justify-content: center;
+  padding: 8px 16px; background: var(--card); border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.billing b { color: var(--text); }

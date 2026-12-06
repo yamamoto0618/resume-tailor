@@ -8,10 +8,17 @@ export default function App() {
   const [jobId, setJobId] = useState(null);
   const [health, setHealth] = useState(null);
   const [error, setError] = useState("");
+  const [billing, setBilling] = useState(null);
   const timer = useRef(null);
+
+  const loadBilling = () =>
+    fetch("/api/billing").then((r) => r.json()).then(setBilling).catch(() => setBilling(null));
 
   useEffect(() => {
     fetch("/api/health").then((r) => r.json()).then(setHealth).catch(() => setHealth(null));
+    loadBilling();
+    const t = setInterval(loadBilling, 30000);
+    return () => clearInterval(t);
   }, []);
 
   useEffect(() => {
@@ -23,6 +30,7 @@ export default function App() {
       if (j.status !== "running") {
         clearInterval(timer.current);
         if (j.need_text) setShowPaste(true);
+        loadBilling();
       }
     }, 1500);
     return () => clearInterval(timer.current);
@@ -43,8 +51,18 @@ export default function App() {
     setJobId(j.job_id);
   }
 
+  async function togglePause() {
+    const r = await fetch(`/api/jobs/${jobId}/${job.paused ? "resume" : "pause"}`, { method: "POST" });
+    if (r.ok) setJob(await r.json());
+  }
+
   const running = job?.status === "running";
   const res = job?.result;
+  // the running job's spend is not in result.json yet: add it so the balance moves while generating
+  const live = running ? job?.live_cost_usd || 0 : 0;
+  const usd = (v) => (v == null ? "－" : `$${v.toFixed(2)}`);
+  const appSide = billing?.spend_source === "app";
+  const spent = billing ? (appSide ? billing.app_spend_usd + live : billing.org_spend_usd) : null;
 
   return (
     <div className="wrap">
@@ -93,6 +111,20 @@ export default function App() {
               <li key={s} className={running && i === arr.length - 1 ? "active" : "done"}>{s}</li>
             ))}
           </ol>
+          {running && (
+            <div className="row">
+              <button type="button" className={job.paused ? "" : "secondary"} onClick={togglePause}>
+                {job.paused ? "▶ 再開" : "⏸ 一時停止"}
+              </button>
+              {job.paused && (
+                <span className="muted">
+                  {job.waiting
+                    ? "一時停止中です。「再開」で続きから作成します。"
+                    : "実行中のAI呼び出しが終わった時点で一時停止します…"}
+                </span>
+              )}
+            </div>
+          )}
           {job.status === "error" && <div className="err">{job.error}</div>}
           {res && (
             <div className="result">
@@ -137,6 +169,25 @@ export default function App() {
             </div>
           )}
         </div>
+      )}
+
+      {billing && (
+        <footer className="billing">
+          <span>
+            OpenAI 残高:{" "}
+            <b>
+              {billing.balance_usd == null
+                ? "未設定（backend/.env の OPENAI_CREDIT_USD）"
+                : usd(billing.balance_usd - (appSide ? live : 0))}
+            </b>
+          </span>
+          <span>
+            {billing.since} からの利用額: {usd(spent)}
+            {appSide ? "（このアプリ分）" : "（組織全体・Costs API）"}
+          </span>
+          {running && live > 0 && <span>作成中のジョブ: ${live.toFixed(3)}</span>}
+          {billing.error && <span className="err">{billing.error}</span>}
+        </footer>
       )}
     </div>
   );
