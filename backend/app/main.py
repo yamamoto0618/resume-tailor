@@ -30,21 +30,36 @@ class GenerateRequest(BaseModel):
     job_text: str | None = None
 
 
+class JobCancelled(Exception):
+    pass
+
+
 def _run(job_id: str, req: GenerateRequest):
     job = JOBS[job_id]
+    _execute(job, req)
+    if job["cancelled"]:  # whatever the worker ended with, a cancelled job stays cancelled and has no result
+        job.update(status="cancelled", result=None, error=None)
 
+
+def _execute(job: dict, req: GenerateRequest):
     def progress(step: str):
         job["live_cost_usd"] = llm.get_usage()["cost_usd"]
-        # Pause takes effect between steps (an OpenAI request already sent can't be paused mid-way).
+        # Pause and cancel take effect between steps (an OpenAI request already sent can't be stopped mid-way).
+        if job["cancelled"]:
+            raise JobCancelled()
         if not job["resume_event"].is_set():
             job["waiting"] = True
             job["resume_event"].wait()
             job["waiting"] = False
+            if job["cancelled"]:
+                raise JobCancelled()
         job["steps"].append(step)
 
     try:
         job["result"] = generate(req.url, req.job_text, progress)
         job["status"] = "done"
+    except JobCancelled:
+        pass
     except FetchError as e:
         job.update(status="error", error=str(e), need_text=True)
     except openai.AuthenticationError:
@@ -90,7 +105,7 @@ def start(req: GenerateRequest):
     ev = threading.Event()
     ev.set()
     JOBS[job_id] = {"status": "running", "steps": [], "result": None, "error": None, "need_text": False,
-                    "paused": False, "waiting": False, "live_cost_usd": 0.0, "resume_event": ev}
+                    "paused": False, "waiting": False, "cancelled": False, "live_cost_usd": 0.0, "resume_event": ev}
     threading.Thread(target=_run, args=(job_id, req), daemon=True).start()
     return {"job_id": job_id}
 
@@ -124,6 +139,15 @@ def resume(job_id: str):
     job = _job(job_id)
     job["paused"] = False
     job["resume_event"].set()
+    return _public(job)
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel(job_id: str):
+    job = _job(job_id)
+    if job["status"] == "running":
+        job.update(cancelled=True, paused=False, status="cancelled")
+        job["resume_event"].set()  # wake a paused worker so it can stop
     return _public(job)
 
 

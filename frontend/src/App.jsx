@@ -56,6 +56,16 @@ export default function App() {
     if (r.ok) setJob(await r.json());
   }
 
+  async function cancelJob() {
+    if (!window.confirm("作成を中止しますか？（PDFは作成されません）")) return;
+    const r = await fetch(`/api/jobs/${jobId}/cancel`, { method: "POST" });
+    if (r.ok) {
+      clearInterval(timer.current);
+      setJob(await r.json());
+      loadBilling();
+    }
+  }
+
   const running = job?.status === "running";
   const res = job?.result;
   // the running job's spend is not in result.json yet: add it so the balance moves while generating
@@ -116,6 +126,7 @@ export default function App() {
               <button type="button" className={job.paused ? "" : "secondary"} onClick={togglePause}>
                 {job.paused ? "▶ 再開" : "⏸ 一時停止"}
               </button>
+              <button type="button" className="danger" onClick={cancelJob}>■ 中止</button>
               {job.paused && (
                 <span className="muted">
                   {job.waiting
@@ -124,6 +135,9 @@ export default function App() {
                 </span>
               )}
             </div>
+          )}
+          {job.status === "cancelled" && (
+            <div className="muted">作成を中止しました。PDFは作成されていません。</div>
           )}
           {job.status === "error" && <div className="err">{job.error}</div>}
           {res && (

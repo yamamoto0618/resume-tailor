@@ -41,3 +41,4 @@ button.secondary { background: none; color: var(--accent); border: 1px solid var
 .billing { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 20px; flex-wrap: wrap; justify-content: center;
   padding: 8px 16px; background: var(--card); border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 .billing b { color: var(--text); }
+button.danger { background: none; color: var(--err); border: 1px solid var(--err); }
