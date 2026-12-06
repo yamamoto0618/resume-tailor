@@ -11,6 +11,9 @@ from .llm import get_usage, reset_usage, run_pipeline
 from .pdf import build_context, render_pdf
 
 
+PDF_FILE_NAME = "職 務 経 歴 書"
+
+
 def _safe(s: str, n: int = 40) -> str:
     s = re.sub(r"[\\/:*?\"<>|\s【】\[\]（）()]+", "_", s).strip("_")
     return s[:n] or "job"
@@ -35,7 +38,8 @@ def generate(url: str | None, job_text: str | None, progress: Callable[[str], No
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     name = candidate["name_initial"] if config.NAME_DISPLAY != "full" else candidate["name"].replace(" ", "")
     base = f"職務経歴書_{name}_{_safe(analysis.job_title)}_{stamp}"
-    pdf_path = config.OUTPUT_DIR / base / f"{base}.pdf"
+    # the folder keeps the unique name; the file itself is always titled 職 務 経 歴 書 (shown as the Drive/browser tab title)
+    pdf_path = config.OUTPUT_DIR / base / f"{PDF_FILE_NAME}.pdf"
     pdf_path.parent.mkdir(parents=True, exist_ok=True)
     (pdf_path.parent / "result.json").write_text(
         json.dumps(
