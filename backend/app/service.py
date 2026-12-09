@@ -1,6 +1,7 @@
 """End-to-end job: URL/text -> analysis -> resume -> PDF -> Google Drive."""
 import json
 import re
+import traceback
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
@@ -52,16 +53,25 @@ def generate(url: str | None, job_text: str | None, progress: Callable[[str], No
 
     render_pdf(build_context(candidate, analysis, resume, url), pdf_path)
 
-    drive = None
+    # The PDF already exists: a Drive failure must not lose it, so report it next to the download instead of failing.
+    drive, drive_error = None, None
     if config.GDRIVE_ENABLED:
         progress("Google Driveへアップロード中")
-        drive = gdrive.upload_pdf_in_new_folder(pdf_path, base)
+        try:
+            drive = gdrive.upload_pdf_in_new_folder(pdf_path, base)
+        except Exception as e:
+            traceback.print_exc()
+            drive_error = f"{type(e).__name__}: {e}"
+            if "invalid_scope" in str(e) or "invalid_grant" in str(e):
+                drive_error += ("（Google Driveの認証をやり直してください：backend/credentials/token.json を削除し、"
+                                "cd backend && .venv/bin/python -m app.gdrive auth を実行）")
 
     return {
         "pdf_path": str(pdf_path),
         "pdf_name": pdf_path.name,
         "usage": {k: v for k, v in usage.items() if k != "per_call"},
         "drive": drive,
+        "drive_error": drive_error,
         "analysis": analysis.model_dump(),
         "requirement_checks": [c.model_dump() for c in resume.requirement_checks],
         "fact_issues_fixed": [i.model_dump() for i in check.issues],

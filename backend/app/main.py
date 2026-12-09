@@ -157,9 +157,12 @@ def billing_summary():
 
 
 @app.get("/api/jobs/{job_id}/pdf")
-def download(job_id: str):
+def download(job_id: str, inline: bool = False):
     job = JOBS.get(job_id)
     if not job or not job.get("result"):
         raise HTTPException(404, "PDF not ready")
     p = Path(job["result"]["pdf_path"])
-    return FileResponse(p, media_type="application/pdf", filename=p.name)
+    if not p.exists():
+        raise HTTPException(404, "PDF file not found")
+    return FileResponse(p, media_type="application/pdf", filename=p.name,
+                        content_disposition_type="inline" if inline else "attachment")

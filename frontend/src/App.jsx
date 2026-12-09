@@ -142,18 +142,23 @@ export default function App() {
           {job.status === "error" && <div className="err">{job.error}</div>}
           {res && (
             <div className="result">
-              {res.drive ? (
+              <div className="row">
+                <a className="button" href={`/api/jobs/${jobId}/pdf`} download>⬇ PDFをダウンロード</a>
+                <a href={`/api/jobs/${jobId}/pdf?inline=1`} target="_blank" rel="noreferrer">ブラウザで開く</a>
+              </div>
+              <div className="muted">保存先：{res.pdf_path}</div>
+              {res.drive && (
                 <>
                   <div className="label">Google Drive（閲覧者：リンクを知っている全員）</div>
                   <a className="big" href={res.drive.file_url} target="_blank" rel="noreferrer">{res.drive.file_url}</a>
                   <div className="row">
                     <button onClick={() => navigator.clipboard.writeText(res.drive.file_url)}>リンクをコピー</button>
                     <a href={res.drive.folder_url} target="_blank" rel="noreferrer">フォルダを開く</a>
-                    <a href={`/api/jobs/${jobId}/pdf`}>PDFをダウンロード</a>
                   </div>
                 </>
-              ) : (
-                <a className="big" href={`/api/jobs/${jobId}/pdf`}>PDFをダウンロード</a>
+              )}
+              {res.drive_error && (
+                <div className="err">Google Driveへのアップロードに失敗しました（PDFは上のボタンからダウンロードできます）。{"\n"}{res.drive_error}</div>
               )}
 
               {res.usage && (
